@@ -119,7 +119,16 @@ class RemehaHomeWaterHeaterEntity(CoordinatorEntity, WaterHeaterEntity):
 
     @property
     def native_target_temperature(self) -> float | None:
-        """Return the setpoint the zone is currently heating towards."""
+        """Return the setpoint the zone is currently heating towards.
+
+        The API's targetSetpoint follows the schedule and is not updated when a
+        fixed mode is selected, so use the setpoint of the selected mode instead.
+        """
+        operation = self.current_operation
+        if operation in (OPERATION_COMFORT, OPERATION_BOOST):
+            return self._data.get("comfortSetPoint")
+        if operation == OPERATION_ECO:
+            return self._data.get("reducedSetpoint")
         return self._data.get("targetSetpoint")
 
     if not _HAS_NATIVE_TEMPERATURE:
