@@ -206,19 +206,20 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
         return data
 
     def _via_device_kwargs(self, appliance_id: str, appliance_device_kwargs: dict):
-        """Return the DeviceInfo kwargs linking a zone device to its appliance."""
-        if not _HAS_VIA_DEVICE_ID:
-            return {"via_device": (DOMAIN, appliance_id)}
+        """Return the DeviceInfo kwargs linking a zone device to its appliance.
 
-        # via_device_id refers to the device registry id of the appliance, so make
-        # sure the appliance device exists before the zone devices are created.
+        The appliance device must exist before the zone devices are created, but
+        platforms are set up in parallel, so register the appliance device here.
+        """
         if self.config_entry is None:
             return {}
         device = dr.async_get(self.hass).async_get_or_create(
             config_entry_id=self.config_entry.entry_id,
             **appliance_device_kwargs,
         )
-        return {"via_device_id": device.id}
+        if _HAS_VIA_DEVICE_ID:
+            return {"via_device_id": device.id}
+        return {"via_device": (DOMAIN, appliance_id)}
 
     def get_by_id(self, item_id: str):
         """Return item with the specified item id."""
