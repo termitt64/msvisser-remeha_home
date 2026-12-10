@@ -35,5 +35,17 @@
                 }
             }
         }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Hot water boost",
+                "description": "Native boost uses the boost mode of the Remeha API. On some heat pumps this does not start heating the hot water. Emulated boost switches to continuous comfort instead, and returns to the previous mode after the boost duration or when the water reaches the comfort setpoint. Leave the method empty to use emulated boost for heat pumps and native boost otherwise.",
+                "data": {
+                    "boost_method": "Boost method (emulated or native)",
+                    "boost_duration": "Emulated boost duration (minutes)"
+                }
+            }
+        }
     }
 }
