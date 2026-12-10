@@ -194,6 +194,10 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
 
             for hot_water_zone in appliance["hotWaterZones"]:
                 hot_water_zone_id = hot_water_zone["hotWaterZoneId"]
+                # The API keeps reporting the old boost end time after boost has
+                # been stopped early, so only keep it while boost is active.
+                if hot_water_zone.get("dhwZoneMode") != "Boost":
+                    hot_water_zone["boostModeEndTime"] = None
                 self.items[hot_water_zone_id] = hot_water_zone
                 self.device_info[hot_water_zone_id] = DeviceInfo(
                     identifiers={(DOMAIN, hot_water_zone_id)},
