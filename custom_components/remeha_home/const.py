@@ -159,6 +159,17 @@ HOT_WATER_ZONE_SENSOR_TYPES = [
     ),
 ]
 
+# Additional climate zone sensors, only created when the key is present.
+CLIMATE_ZONE_EXTRA_SENSOR_TYPES = [
+    SensorEntityDescription(
+        key="heatingCurve.maxFlowTemperature",
+        name="Maximum Flow Temperature",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+]
+
 # Additional hot water zone sensors, only created when the key is present.
 HOT_WATER_ZONE_EXTRA_SENSOR_TYPES = [
     SensorEntityDescription(

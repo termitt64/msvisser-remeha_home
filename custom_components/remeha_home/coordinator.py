@@ -53,6 +53,8 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
         self.technical_info = {}
         self.appliance_consumption_data = {}
         self.appliance_last_consumption_data_update = {}
+        self.heating_curves = {}
+        self.heating_curve_last_update = {}
 
     async def _async_update_data(self):
         """Fetch data from API endpoint.
@@ -181,6 +183,10 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
                         "softwareVersion": "Unknown",
                     }
 
+                await self._async_update_heating_curve(climate_zone_id, now)
+                if (curve := self.heating_curves.get(climate_zone_id)) is not None:
+                    climate_zone["heatingCurve"] = curve
+
                 self.items[climate_zone_id] = climate_zone
                 self.device_info[climate_zone_id] = DeviceInfo(
                     identifiers={(DOMAIN, climate_zone_id)},
@@ -208,6 +214,45 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
                 )
 
         return data
+
+    async def _async_update_heating_curve(self, climate_zone_id: str, now) -> None:
+        """Fetch the heating curve of a climate zone every 15 minutes.
+
+        The heating curve is not part of the dashboard and only changes when it is
+        edited, so it is cached. Zones without a heating curve are retried later.
+        """
+        last_update = self.heating_curve_last_update.get(climate_zone_id)
+        if last_update is not None and now - last_update < timedelta(
+            minutes=14, seconds=45
+        ):
+            return
+
+        self.heating_curve_last_update[climate_zone_id] = now
+        try:
+            async with asyncio.timeout(15):
+                curve = await self.api.async_get_heating_curve(climate_zone_id)
+        except (ClientError, TimeoutError) as err:
+            _LOGGER.debug(
+                "Failed to request the heating curve of climate zone %s: %r",
+                climate_zone_id,
+                err,
+            )
+            return
+
+        _LOGGER.debug(
+            "Requested heating curve for climate zone %s: %s", climate_zone_id, curve
+        )
+        if isinstance(curve, dict) and "slope" in curve and "baseSetpoint" in curve:
+            self.heating_curves[climate_zone_id] = curve
+
+    def set_heating_curve(
+        self, climate_zone_id: str, slope: float, base_setpoint: float
+    ) -> None:
+        """Store a heating curve that was just written, and refetch it next poll."""
+        curve = self.heating_curves.setdefault(climate_zone_id, {})
+        curve["slope"] = slope
+        curve["baseSetpoint"] = base_setpoint
+        self.heating_curve_last_update.pop(climate_zone_id, None)
 
     def _via_device_kwargs(self, appliance_id: str, appliance_device_kwargs: dict):
         """Return the DeviceInfo kwargs linking a zone device to its appliance.

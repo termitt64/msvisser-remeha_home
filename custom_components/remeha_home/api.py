@@ -178,6 +178,29 @@ class RemehaHomeAPI:
         )
         response.raise_for_status()
 
+    async def async_get_heating_curve(self, climate_zone_id: str) -> dict:
+        """Get the heating curve (weather compensation) of a climate zone."""
+        response = await self._async_api_request(
+            "GET",
+            f"/climate-zones/{climate_zone_id}/heating-curve",
+        )
+        response.raise_for_status()
+        return await response.json()
+
+    async def async_set_heating_curve(
+        self, climate_zone_id: str, slope: float, base_setpoint: float
+    ):
+        """Set the heating curve of a climate zone.
+
+        The API requires both the slope and the base setpoint in every request.
+        """
+        response = await self._async_api_request(
+            "POST",
+            f"/climate-zones/{climate_zone_id}/heating-curve",
+            json={"slope": slope, "baseSetpoint": base_setpoint},
+        )
+        response.raise_for_status()
+
     async def async_get_appliance_technical_information(
         self, appliance_id: str
     ) -> dict:

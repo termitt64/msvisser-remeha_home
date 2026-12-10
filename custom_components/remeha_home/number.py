@@ -13,7 +13,7 @@ from homeassistant.components.number import (
     NumberMode,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -74,6 +74,46 @@ HOT_WATER_ZONE_SETPOINT_TYPES = [
 ]
 
 
+
+@dataclass(frozen=True, kw_only=True)
+class RemehaHomeHeatingCurveDescription(NumberEntityDescription):
+    """Describes a Remeha Home heating curve number entity."""
+
+    value_key: str
+    min_key: str
+    max_key: str
+    step_key: str
+
+
+# Unique ids use the same keys as upstream PR msvisser/remeha_home#113
+HEATING_CURVE_TYPES = [
+    RemehaHomeHeatingCurveDescription(
+        key="heating_curve_slope",
+        name="Heating Curve Slope",
+        icon="mdi:chart-bell-curve-cumulative",
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        value_key="slope",
+        min_key="minimumSlope",
+        max_key="maximumSlope",
+        step_key="incrementSlope",
+    ),
+    RemehaHomeHeatingCurveDescription(
+        key="heating_curve_base_setpoint",
+        name="Heating Curve Base Setpoint",
+        icon="mdi:thermometer-lines",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        entity_category=EntityCategory.CONFIG,
+        mode=NumberMode.BOX,
+        value_key="baseSetpoint",
+        min_key="minimumBaseSetpoint",
+        max_key="maximumBaseSetpoint",
+        step_key="incrementBaseSetpoint",
+    ),
+]
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -92,6 +132,17 @@ async def async_setup_entry(
                             api, coordinator, hot_water_zone_id, entity_description
                         )
                     )
+
+        for climate_zone in appliance["climateZones"]:
+            climate_zone_id = climate_zone["climateZoneId"]
+            if "heatingCurve" not in climate_zone:
+                continue
+            for entity_description in HEATING_CURVE_TYPES:
+                entities.append(
+                    RemehaHomeHeatingCurveNumber(
+                        api, coordinator, climate_zone_id, entity_description
+                    )
+                )
 
     async_add_entities(entities)
 
@@ -158,5 +209,87 @@ class RemehaHomeSetpointNumber(CoordinatorEntity, NumberEntity):
 
         # Temporarily override the coordinator state until the next poll
         self._data[self.entity_description.key] = value
+        self.async_write_ha_state()
+        await self.coordinator.async_request_refresh()
+
+
+class RemehaHomeHeatingCurveNumber(CoordinatorEntity, NumberEntity):
+    """Number entity for the heating curve (weather compensation) of a zone."""
+
+    _attr_has_entity_name = True
+    entity_description: RemehaHomeHeatingCurveDescription
+
+    def __init__(
+        self,
+        api: RemehaHomeAPI,
+        coordinator: RemehaHomeUpdateCoordinator,
+        climate_zone_id: str,
+        entity_description: RemehaHomeHeatingCurveDescription,
+    ) -> None:
+        """Create a Remeha Home heating curve number entity."""
+        super().__init__(coordinator)
+        self.api = api
+        self.climate_zone_id = climate_zone_id
+        self.entity_description = entity_description
+        self._attr_unique_id = "_".join(
+            [DOMAIN, self.climate_zone_id, entity_description.key]
+        )
+
+    @property
+    def _curve(self) -> dict:
+        """Return the cached heating curve of the climate zone."""
+        zone = self.coordinator.get_by_id(self.climate_zone_id) or {}
+        return zone.get("heatingCurve") or {}
+
+    @property
+    def available(self) -> bool:
+        """Return whether the heating curve is known."""
+        return super().available and self.entity_description.value_key in self._curve
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return device info for this device."""
+        return self.coordinator.get_device_info(self.climate_zone_id)
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the current value."""
+        return self._curve.get(self.entity_description.value_key)
+
+    @property
+    def native_min_value(self) -> float:
+        """Return the minimum value reported by the API."""
+        return self._curve.get(self.entity_description.min_key, 0.0)
+
+    @property
+    def native_max_value(self) -> float:
+        """Return the maximum value reported by the API."""
+        return self._curve.get(self.entity_description.max_key, 100.0)
+
+    @property
+    def native_step(self) -> float:
+        """Return the step reported by the API."""
+        return self._curve.get(self.entity_description.step_key, 0.1)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Set the slope or base setpoint, resending the other value unchanged."""
+        curve = self._curve
+        slope = curve["slope"]
+        base_setpoint = curve["baseSetpoint"]
+        if self.entity_description.value_key == "slope":
+            slope = value
+        else:
+            base_setpoint = value
+
+        _LOGGER.debug(
+            "Setting heating curve of zone %s: slope=%s, base setpoint=%s",
+            self.climate_zone_id,
+            slope,
+            base_setpoint,
+        )
+        await self.api.async_set_heating_curve(
+            self.climate_zone_id, slope, base_setpoint
+        )
+        self.coordinator.set_heating_curve(self.climate_zone_id, slope, base_setpoint)
         self.async_write_ha_state()
         await self.coordinator.async_request_refresh()

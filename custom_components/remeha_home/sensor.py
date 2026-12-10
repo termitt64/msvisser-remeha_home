@@ -19,6 +19,7 @@ import homeassistant.util.dt as dt_util
 from .const import (
     APPLIANCE_EXTRA_SENSOR_TYPES,
     APPLIANCE_SENSOR_TYPES,
+    CLIMATE_ZONE_EXTRA_SENSOR_TYPES,
     CLIMATE_ZONE_SENSOR_TYPES,
     DOMAIN,
     HOT_WATER_ZONE_EXTRA_SENSOR_TYPES,
@@ -27,6 +28,15 @@ from .const import (
 from .coordinator import RemehaHomeUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _has_key(data: dict, key: str) -> bool:
+    """Return whether a dotted key such as "heatingCurve.slope" is present."""
+    for part in key.split("."):
+        if not isinstance(data, dict) or part not in data:
+            return False
+        data = data[part]
+    return True
 
 
 async def async_setup_entry(
@@ -54,6 +64,13 @@ async def async_setup_entry(
                 entities.append(
                     RemehaHomeSensor(coordinator, climate_zone_id, entity_description)
                 )
+            for entity_description in CLIMATE_ZONE_EXTRA_SENSOR_TYPES:
+                if _has_key(climate_zone, entity_description.key):
+                    entities.append(
+                        RemehaHomeSensor(
+                            coordinator, climate_zone_id, entity_description
+                        )
+                    )
 
         for hot_water_zone in appliance["hotWaterZones"]:
             hot_water_zone_id = hot_water_zone["hotWaterZoneId"]
