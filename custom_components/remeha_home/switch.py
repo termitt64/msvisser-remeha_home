@@ -16,6 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import RemehaHomeAPI
+from .boost import DhwBoostController
 from .const import DOMAIN
 from .coordinator import RemehaHomeUpdateCoordinator
 
@@ -38,13 +39,11 @@ async def async_setup_entry(
                 RemehaHomeFireplaceModeSwitch(api, coordinator, climate_zone_id)
             )
 
-        for hot_water_zone in appliance["hotWaterZones"]:
-            if hot_water_zone.get("capabilityBoostMode"):
-                entities.append(
-                    RemehaHomeDhwBoostSwitch(
-                        api, coordinator, hot_water_zone["hotWaterZoneId"]
-                    )
-                )
+    boost_controllers = hass.data[DOMAIN][entry.entry_id]["boost_controllers"]
+    for hot_water_zone_id, controller in boost_controllers.items():
+        entities.append(
+            RemehaHomeDhwBoostSwitch(coordinator, hot_water_zone_id, controller)
+        )
 
     async_add_entities(entities)
 
@@ -129,7 +128,7 @@ class RemehaHomeFireplaceModeSwitch(RemehaHomeSwitch):
 
 
 class RemehaHomeDhwBoostSwitch(CoordinatorEntity, SwitchEntity):
-    """Switch to activate boost mode for a hot water zone."""
+    """Switch to boost a hot water zone (native or emulated, see boost.py)."""
 
     _attr_has_entity_name = True
     _attr_name = "Boost"
@@ -137,25 +136,20 @@ class RemehaHomeDhwBoostSwitch(CoordinatorEntity, SwitchEntity):
 
     def __init__(
         self,
-        api: RemehaHomeAPI,
         coordinator: RemehaHomeUpdateCoordinator,
         hot_water_zone_id: str,
+        controller: DhwBoostController,
     ) -> None:
         """Create a Remeha Home hot water boost switch entity."""
         super().__init__(coordinator)
-        self.api = api
         self.hot_water_zone_id = hot_water_zone_id
+        self.controller = controller
         self._attr_unique_id = "_".join([DOMAIN, self.hot_water_zone_id, "boost"])
 
     @property
-    def _data(self):
-        """Return the hot water zone data for this switch."""
-        return self.coordinator.get_by_id(self.hot_water_zone_id)
-
-    @property
     def is_on(self) -> bool:
-        """Return whether boost mode is active."""
-        return self._data.get("dhwZoneMode") == "Boost"
+        """Return whether a boost is running."""
+        return self.controller.is_active
 
     @property
     def icon(self):
@@ -164,8 +158,12 @@ class RemehaHomeDhwBoostSwitch(CoordinatorEntity, SwitchEntity):
 
     @property
     def extra_state_attributes(self):
-        """Return the boost end time."""
-        return {"boost_end_time": self._data.get("boostModeEndTime")}
+        """Return the boost method and end time."""
+        end_time = self.controller.end_time
+        return {
+            "boost_method": self.controller.method,
+            "boost_end_time": end_time.isoformat() if end_time else None,
+        }
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -173,17 +171,9 @@ class RemehaHomeDhwBoostSwitch(CoordinatorEntity, SwitchEntity):
         return self.coordinator.get_device_info(self.hot_water_zone_id)
 
     async def async_turn_on(self, **kwargs):
-        """Activate boost mode."""
-        _LOGGER.debug("Activate hot water boost")
-        await self.api.async_activate_dhw_boost(self.hot_water_zone_id)
-        self._data["dhwZoneMode"] = "Boost"
-        self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+        """Start a boost."""
+        await self.controller.async_start()
 
     async def async_turn_off(self, **kwargs):
-        """End boost mode by returning the hot water zone to its schedule."""
-        _LOGGER.debug("Deactivate hot water boost")
-        await self.api.async_set_dhw_mode_schedule(self.hot_water_zone_id)
-        self._data["dhwZoneMode"] = "Scheduling"
-        self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+        """Stop the boost and return to the previous mode (schedule for native)."""
+        await self.controller.async_stop(restore=True)

@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import RemehaHomeAPI
+from .boost import DhwBoostController
 from .const import DOMAIN
 from .coordinator import RemehaHomeUpdateCoordinator
 
@@ -61,12 +62,19 @@ async def async_setup_entry(
     api = hass.data[DOMAIN][entry.entry_id]["api"]
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
 
+    boost_controllers = hass.data[DOMAIN][entry.entry_id]["boost_controllers"]
+
     entities = []
     for appliance in coordinator.data["appliances"]:
         for hot_water_zone in appliance["hotWaterZones"]:
             hot_water_zone_id = hot_water_zone["hotWaterZoneId"]
             entities.append(
-                RemehaHomeWaterHeaterEntity(api, coordinator, hot_water_zone_id)
+                RemehaHomeWaterHeaterEntity(
+                    api,
+                    coordinator,
+                    hot_water_zone_id,
+                    boost_controllers.get(hot_water_zone_id),
+                )
             )
 
     async_add_entities(entities)
@@ -89,11 +97,13 @@ class RemehaHomeWaterHeaterEntity(CoordinatorEntity, WaterHeaterEntity):
         api: RemehaHomeAPI,
         coordinator: RemehaHomeUpdateCoordinator,
         hot_water_zone_id: str,
+        boost_controller: DhwBoostController | None = None,
     ) -> None:
         """Create a Remeha Home water heater entity."""
         super().__init__(coordinator)
         self.api = api
         self.hot_water_zone_id = hot_water_zone_id
+        self.boost_controller = boost_controller
 
         self._attr_unique_id = "_".join([DOMAIN, self.hot_water_zone_id])
 
@@ -140,12 +150,14 @@ class RemehaHomeWaterHeaterEntity(CoordinatorEntity, WaterHeaterEntity):
     @property
     def current_operation(self) -> str | None:
         """Return the current operation mode."""
+        if self.boost_controller is not None and self.boost_controller.is_active:
+            return OPERATION_BOOST
         return REMEHA_DHW_MODE_TO_OPERATION.get(self._data.get("dhwZoneMode"))
 
     @property
     def operation_list(self) -> list[str]:
         """Return the available operation modes, including boost if supported."""
-        if self._data.get("capabilityBoostMode"):
+        if self.boost_controller is not None:
             return [*OPERATION_LIST, OPERATION_BOOST]
         return OPERATION_LIST
 
@@ -201,9 +213,18 @@ class RemehaHomeWaterHeaterEntity(CoordinatorEntity, WaterHeaterEntity):
             "reduced_setpoint": data.get("reducedSetpoint"),
             "next_switch_activity": data.get("nextSwitchActivity"),
             "next_switch_time": data.get("nextSwitchTime"),
-            "boost_supported": data.get("capabilityBoostMode"),
-            "boost_end_time": data.get("boostModeEndTime"),
+            "boost_supported": self.boost_controller is not None,
+            "boost_method": self.boost_controller.method
+            if self.boost_controller
+            else None,
+            "boost_end_time": self._boost_end_time(),
         }
+
+    def _boost_end_time(self) -> str | None:
+        if self.boost_controller is None or not self.boost_controller.is_active:
+            return None
+        end_time = self.boost_controller.end_time
+        return end_time.isoformat() if end_time else None
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set the active (comfort or reduced) setpoint of the hot water zone."""
@@ -232,21 +253,27 @@ class RemehaHomeWaterHeaterEntity(CoordinatorEntity, WaterHeaterEntity):
         """Set the operation mode of the hot water zone."""
         _LOGGER.debug("Setting DHW operation mode to %s", operation_mode)
 
+        if operation_mode == OPERATION_BOOST:
+            if self.boost_controller is None:
+                raise ValueError("Boost is not supported for this hot water zone")
+            await self.boost_controller.async_start()
+            return
+
+        if operation_mode not in (OPERATION_SCHEDULE, OPERATION_COMFORT, OPERATION_ECO):
+            raise ValueError(f"Unsupported operation mode: {operation_mode}")
+
+        # Selecting another mode replaces a running (emulated) boost
+        if self.boost_controller is not None:
+            self.boost_controller.async_cancel()
+
         if operation_mode == OPERATION_SCHEDULE:
             await self.api.async_set_dhw_mode_schedule(self.hot_water_zone_id)
         elif operation_mode == OPERATION_COMFORT:
             await self.api.async_set_dhw_mode_continuous_comfort(
                 self.hot_water_zone_id
             )
-        elif operation_mode == OPERATION_ECO:
-            await self.api.async_set_dhw_mode_anti_frost(self.hot_water_zone_id)
-        elif (
-            operation_mode == OPERATION_BOOST
-            and self._data.get("capabilityBoostMode")
-        ):
-            await self.api.async_activate_dhw_boost(self.hot_water_zone_id)
         else:
-            raise ValueError(f"Unsupported operation mode: {operation_mode}")
+            await self.api.async_set_dhw_mode_anti_frost(self.hot_water_zone_id)
 
         # Temporarily override the coordinator state until the next poll
         self._data["dhwZoneMode"] = OPERATION_TO_REMEHA_DHW_MODE[operation_mode]

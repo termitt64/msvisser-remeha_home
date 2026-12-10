@@ -9,6 +9,7 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import RemehaHomeOAuth2Implementation, RemehaHomeAPI
+from .boost import async_setup_boost_controllers
 from .config_flow import RemehaHomeLoginFlowHandler
 from .const import DOMAIN
 from .coordinator import RemehaHomeUpdateCoordinator
@@ -49,9 +50,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     await coordinator.async_config_entry_first_refresh()
 
+    boost_controllers, unload_boost = await async_setup_boost_controllers(
+        hass, entry.entry_id, dict(entry.options), api, coordinator
+    )
+    entry.async_on_unload(unload_boost)
+
     hass.data[DOMAIN][entry.entry_id] = {
         "api": api,
         "coordinator": coordinator,
+        "boost_controllers": boost_controllers,
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -18,6 +18,13 @@ from homeassistant.const import (
 
 DOMAIN = "remeha_home"
 
+# Options
+CONF_BOOST_METHOD = "boost_method"
+CONF_BOOST_DURATION = "boost_duration"
+BOOST_METHOD_EMULATED = "emulated"
+BOOST_METHOD_NATIVE = "native"
+DEFAULT_BOOST_DURATION = 60  # minutes
+
 APPLIANCE_SENSOR_TYPES = [
     SensorEntityDescription(
         key="waterPressure",
