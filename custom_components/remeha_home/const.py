@@ -201,6 +201,18 @@ HOT_WATER_ZONE_EXTRA_SENSOR_TYPES = [
     ),
 ]
 
+# Pre-heat binary sensor, only created when the zone reports pre-heat
+CLIMATE_ZONE_PRE_HEAT_BINARY_SENSOR_TYPES = [
+    (
+        BinarySensorEntityDescription(
+            key="preHeat.active",
+            name="Pre-heat Active",
+            device_class=BinarySensorDeviceClass.HEAT,
+        ),
+        bool,
+    )
+]
+
 CLIMATE_ZONE_BINARY_SENSOR_TYPES = [
     (
         BinarySensorEntityDescription(

@@ -54,6 +54,7 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
         self.appliance_consumption_data = {}
         self.appliance_last_consumption_data_update = {}
         self.heating_curves = {}
+        self.pre_heat_overrides = {}
         self.heating_curve_last_update = {}
 
     async def _async_update_data(self):
@@ -183,6 +184,7 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
                         "softwareVersion": "Unknown",
                     }
 
+                self._apply_pre_heat_override(climate_zone, now)
                 await self._async_update_heating_curve(climate_zone_id, now)
                 if (curve := self.heating_curves.get(climate_zone_id)) is not None:
                     climate_zone["heatingCurve"] = curve
@@ -214,6 +216,37 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
                 )
 
         return data
+
+    def _apply_pre_heat_override(self, climate_zone: dict, now) -> None:
+        """Keep a just-written pre-heat setting while the dashboard is stale.
+
+        After a change, the dashboard can keep reporting the old pre-heat setting
+        for a while. Show the written value until the dashboard reports it too, or
+        for at most 5 minutes.
+        """
+        climate_zone_id = climate_zone["climateZoneId"]
+        if (override := self.pre_heat_overrides.get(climate_zone_id)) is None:
+            return
+        enabled, expires = override
+        pre_heat = climate_zone.get("preHeat")
+        if (
+            not isinstance(pre_heat, dict)
+            or pre_heat.get("enabled") == enabled
+            or now >= expires
+        ):
+            del self.pre_heat_overrides[climate_zone_id]
+            return
+        climate_zone["preHeat"] = {**pre_heat, "enabled": enabled}
+
+    def set_pre_heat(self, climate_zone_id: str, enabled: bool) -> None:
+        """Store a pre-heat setting that was just written."""
+        self.pre_heat_overrides[climate_zone_id] = (
+            enabled,
+            datetime.now() + timedelta(minutes=5),
+        )
+        zone = self.items.get(climate_zone_id)
+        if zone is not None and isinstance(zone.get("preHeat"), dict):
+            zone["preHeat"] = {**zone["preHeat"], "enabled": enabled}
 
     async def _async_update_heating_curve(self, climate_zone_id: str, now) -> None:
         """Fetch the heating curve of a climate zone every 15 minutes.

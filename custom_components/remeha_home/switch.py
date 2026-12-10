@@ -10,6 +10,7 @@ from homeassistant.components.switch import (
     SwitchEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -38,6 +39,15 @@ async def async_setup_entry(
             entities.append(
                 RemehaHomeFireplaceModeSwitch(api, coordinator, climate_zone_id)
             )
+
+            if appliance.get("capabilityPreHeat") and isinstance(
+                (climate_zone.get("preHeat") or {}).get("enabled"), bool
+            ):
+                entities.append(
+                    RemehaHomePreHeatSwitch(
+                        api, coordinator, appliance["applianceId"], climate_zone_id
+                    )
+                )
 
     boost_controllers = hass.data[DOMAIN][entry.entry_id]["boost_controllers"]
     for hot_water_zone_id, controller in boost_controllers.items():
@@ -124,6 +134,69 @@ class RemehaHomeFireplaceModeSwitch(RemehaHomeSwitch):
         """Turn the entity off."""
         _LOGGER.debug("Disable fireplace mode")
         await self.api.async_set_fireplace_mode(self.climate_zone_id, False)
+        await self.coordinator.async_request_refresh()
+
+
+class RemehaHomePreHeatSwitch(CoordinatorEntity, SwitchEntity):
+    """Switch to turn pre-heat of a climate zone on or off.
+
+    With pre-heat on, the zone starts heating early to reach the next setpoint of
+    the clock program on time. The Pre-heat Active binary sensor shows when it does.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Pre-heat"
+    _attr_icon = "mdi:clock-start"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        api: RemehaHomeAPI,
+        coordinator: RemehaHomeUpdateCoordinator,
+        appliance_id: str,
+        climate_zone_id: str,
+    ) -> None:
+        """Create a Remeha Home pre-heat switch entity."""
+        super().__init__(coordinator)
+        self.api = api
+        self.appliance_id = appliance_id
+        self.climate_zone_id = climate_zone_id
+        # Same unique id as upstream PR msvisser/remeha_home#122
+        self._attr_unique_id = "_".join([DOMAIN, climate_zone_id, "preHeat.enabled"])
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return whether pre-heat is on."""
+        zone = self.coordinator.get_by_id(self.climate_zone_id) or {}
+        return (zone.get("preHeat") or {}).get("enabled")
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return device info for this device."""
+        return self.coordinator.get_device_info(self.climate_zone_id)
+
+    async def async_turn_on(self, **kwargs):
+        """Turn pre-heat on."""
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs):
+        """Turn pre-heat off."""
+        await self._async_set(False)
+
+    async def _async_set(self, enabled: bool) -> None:
+        """Send pre-heat for all zones of the appliance, with this one changed."""
+        appliance = self.coordinator.get_by_id(self.appliance_id) or {}
+        enabled_by_zone = {}
+        for zone in appliance.get("climateZones", []):
+            zone_enabled = (zone.get("preHeat") or {}).get("enabled")
+            if isinstance(zone_enabled, bool):
+                enabled_by_zone[zone["climateZoneId"]] = zone_enabled
+        enabled_by_zone[self.climate_zone_id] = enabled
+
+        _LOGGER.debug("Setting pre-heat to %s", enabled_by_zone)
+        await self.api.async_set_pre_heat(self.appliance_id, enabled_by_zone)
+        self.coordinator.set_pre_heat(self.climate_zone_id, enabled)
+        self.async_write_ha_state()
         await self.coordinator.async_request_refresh()
 
 
