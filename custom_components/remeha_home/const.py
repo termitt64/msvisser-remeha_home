@@ -149,7 +149,6 @@ HOT_WATER_ZONE_SENSOR_TYPES = [
     SensorEntityDescription(
         key="dhwStatus",
         name="Status",
-        entity_registry_enabled_default=False,
     ),
 ]
 
