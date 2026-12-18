@@ -74,6 +74,10 @@ class DhwBoostController:
         self._store = store
         self._stored = stored
         self._unsub_timer: CALLBACK_TYPE | None = None
+        # Zone data of the last poll that reported another mode during a boost.
+        # The coordinator creates new zone data on every poll, so comparing the
+        # object tells a new poll apart from a repeated listener update.
+        self._mismatch_zone: dict | None = None
 
     # --- state -------------------------------------------------------------
 
@@ -214,6 +218,7 @@ class DhwBoostController:
             return
 
         state = self._stored.pop(self.hot_water_zone_id)
+        self._mismatch_zone = None
         await self._async_save()
         self._cancel_timer()
         _LOGGER.debug(
@@ -234,6 +239,7 @@ class DhwBoostController:
         if self._state is None:
             return
         _LOGGER.debug("Emulated boost cancelled by a mode change")
+        self._mismatch_zone = None
         self._stored.pop(self.hot_water_zone_id)
         self._cancel_timer()
         self.hass.async_create_task(self._async_save())
@@ -277,10 +283,22 @@ class DhwBoostController:
             return
 
         if mode != MODE_CONTINUOUS_COMFORT:
-            # Changed outside of Home Assistant, e.g. in the app
-            _LOGGER.debug("Hot water mode changed to %s during emulated boost", mode)
-            self.async_cancel()
+            # Changed outside of Home Assistant, e.g. in the app. A single poll can
+            # still return stale data, so only cancel when two polls agree.
+            if self._mismatch_zone is None:
+                self._mismatch_zone = zone
+                _LOGGER.debug(
+                    "Hot water mode reported as %s during emulated boost, "
+                    "waiting for the next poll",
+                    mode,
+                )
+            elif self._mismatch_zone is not zone:
+                _LOGGER.debug(
+                    "Hot water mode changed to %s during emulated boost", mode
+                )
+                self.async_cancel()
             return
+        self._mismatch_zone = None
 
         temperature = zone.get("dhwTemperature")
         comfort = zone.get("comfortSetPoint")

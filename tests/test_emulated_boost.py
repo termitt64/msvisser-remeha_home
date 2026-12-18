@@ -43,6 +43,12 @@ def make_dashboard(mode="Scheduling", temperature=28.0):
                         "reducedSetpoint": 33.0,
                         "targetSetpoint": 33.0,
                         "capabilityBoostMode": True,
+                        "setPointRanges": {
+                            "comfortSetpointMin": 40.0,
+                            "comfortSetpointMax": 65.0,
+                            "reducedSetpointMin": 10.0,
+                            "reducedSetpointMax": 60.0,
+                        },
                     }
                 ],
                 "climateZones": [],
@@ -73,8 +79,9 @@ class FakeCoordinator:
         pass
 
     def poll(self, **zone_values):
-        """Simulate a dashboard poll returning new zone values."""
-        self.get_by_id(ZONE_ID).update(zone_values)
+        """Simulate a dashboard poll: new zone data, like the real coordinator."""
+        zones = self.data["appliances"][0]["hotWaterZones"]
+        zones[0] = {**zones[0], **zone_values}
         self.async_update_listeners()
 
 
@@ -224,6 +231,9 @@ def test_mode_change_outside_home_assistant_cancels_without_restore():
         coordinator.poll(dhwZoneMode="ContinuousComfort")
         coordinator.poll(dhwZoneMode="Off")  # e.g. changed in the app
         await settle(hass)
+        assert controller.is_active  # one poll could be stale
+        coordinator.poll(dhwZoneMode="Off")
+        await settle(hass)
         assert not controller.is_active
         api.async_set_dhw_mode_schedule.assert_not_awaited()
         api.async_set_dhw_mode_anti_frost.assert_not_awaited()
@@ -297,6 +307,45 @@ def test_native_boost_from_app_is_shown_and_can_be_stopped():
         assert controller.is_active
         await controller.async_stop(restore=True)
         api.async_set_dhw_mode_schedule.assert_awaited_once_with(ZONE_ID)
+
+    run(test)
+
+
+def test_single_stale_poll_after_confirmation_does_not_cancel():
+    async def test(hass):
+        api, coordinator = make_api(), FakeCoordinator()
+        controller, _ = await setup(hass, api, coordinator)
+        await controller.async_start()
+        coordinator.poll(dhwZoneMode="ContinuousComfort")
+        coordinator.poll(dhwZoneMode="Scheduling")  # stale
+        await settle(hass)
+        assert controller.is_active
+        # Listener updates without a new poll must not count as a second poll
+        coordinator.async_update_listeners()
+        await settle(hass)
+        assert controller.is_active
+        coordinator.poll(dhwZoneMode="ContinuousComfort")
+        coordinator.poll(dhwZoneMode="Scheduling")  # stale again, counter reset
+        await settle(hass)
+        assert controller.is_active
+        api.async_set_dhw_mode_schedule.assert_not_awaited()
+
+    run(test)
+
+
+def test_water_heater_shows_comfort_setpoint_during_emulated_boost():
+    async def test(hass):
+        api, coordinator = make_api(), FakeCoordinator()
+        controller, _ = await setup(hass, api, coordinator)
+        entity = RemehaHomeWaterHeaterEntity(api, coordinator, ZONE_ID, controller)
+        assert entity.target_temperature == 33.0  # schedule, reduced period
+        await controller.async_start()
+        # Right after the start the API still reports schedule and target 33
+        assert entity.current_operation == "boost"
+        assert entity.target_temperature == 47.0
+        assert (entity.min_temp, entity.max_temp) == (40.0, 65.0)
+        coordinator.poll(dhwZoneMode="ContinuousComfort")
+        assert entity.target_temperature == 47.0
 
     run(test)
 
