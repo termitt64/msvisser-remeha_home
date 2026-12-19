@@ -6,12 +6,20 @@ import logging
 import aiohttp
 import voluptuous as vol
 
-from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntry, OptionsFlow
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 
-from .const import DOMAIN
+from .const import (
+    BOOST_METHOD_EMULATED,
+    BOOST_METHOD_NATIVE,
+    CONF_BOOST_DURATION,
+    CONF_BOOST_METHOD,
+    DEFAULT_BOOST_DURATION,
+    DOMAIN,
+)
 from .api import RemehaHomeAuthFailed, RemehaHomeOAuth2Implementation
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,12 +29,17 @@ class RemehaHomeLoginFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
     """Config flow to handle RemehaHome authentication."""
 
     DOMAIN = DOMAIN
-    CONNECTION_CLASS = config_entries.CONN_CLASS_CLOUD_POLL
 
     def __init__(self):
         """Create a Remeha Home login flow."""
         super().__init__()
         self.flow_impl: RemehaHomeOAuth2Implementation = None  # type: ignore
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Return the options flow."""
+        return RemehaHomeOptionsFlow()
 
     @property
     def logger(self) -> logging.Logger:
@@ -103,3 +116,26 @@ class RemehaHomeLoginFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
             return self.async_abort(reason="reauth_successful")
 
         return self.async_create_entry(title=self.external_data["email"], data=data)
+
+
+class RemehaHomeOptionsFlow(OptionsFlow):
+    """Options for Remeha Home."""
+
+    async def async_step_init(self, user_input=None):
+        """Manage the hot water boost options."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        options = self.config_entry.options
+        schema = {
+            # Without a stored choice, the default depends on the appliance type
+            vol.Optional(
+                CONF_BOOST_METHOD,
+                description={"suggested_value": options.get(CONF_BOOST_METHOD)},
+            ): vol.In([BOOST_METHOD_EMULATED, BOOST_METHOD_NATIVE]),
+            vol.Required(
+                CONF_BOOST_DURATION,
+                default=options.get(CONF_BOOST_DURATION, DEFAULT_BOOST_DURATION),
+            ): vol.All(vol.Coerce(int), vol.Range(min=5, max=240)),
+        }
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

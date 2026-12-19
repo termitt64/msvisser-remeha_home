@@ -46,3 +46,7 @@ keep-runtime-typing = true
 
 [mccabe]
 max-complexity = 25
+
+[per-file-ignores]
+# Tests follow Home Assistant core: no docstring requirements, prints allowed in runners
+"tests/*" = ["D", "T201"]

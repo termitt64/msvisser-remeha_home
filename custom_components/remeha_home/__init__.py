@@ -9,6 +9,7 @@ from homeassistant.helpers import config_entry_oauth2_flow
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import RemehaHomeOAuth2Implementation, RemehaHomeAPI
+from .boost import async_setup_boost_controllers
 from .config_flow import RemehaHomeLoginFlowHandler
 from .const import DOMAIN
 from .coordinator import RemehaHomeUpdateCoordinator
@@ -16,8 +17,10 @@ from .coordinator import RemehaHomeUpdateCoordinator
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.CLIMATE,
+    Platform.NUMBER,
     Platform.SENSOR,
     Platform.SWITCH,
+    Platform.WATER_HEATER,
 ]
 
 
@@ -43,18 +46,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     oauth_session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
     api = RemehaHomeAPI(oauth_session)
-    coordinator = RemehaHomeUpdateCoordinator(hass, api)
+    coordinator = RemehaHomeUpdateCoordinator(hass, entry, api)
 
     await coordinator.async_config_entry_first_refresh()
+
+    boost_controllers, unload_boost = await async_setup_boost_controllers(
+        hass, entry.entry_id, dict(entry.options), api, coordinator
+    )
+    entry.async_on_unload(unload_boost)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     hass.data[DOMAIN][entry.entry_id] = {
         "api": api,
         "coordinator": coordinator,
+        "boost_controllers": boost_controllers,
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     return True
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the integration when its options change."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

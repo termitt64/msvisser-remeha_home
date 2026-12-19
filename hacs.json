@@ -1,8 +1,6 @@
 {
   "name": "Remeha Home",
-  "filename": "remeha_home.zip",
   "homeassistant": "2025.1.4",
   "render_readme": true,
-  "country": "NL",
-  "zip_release": true
+  "country": "NL"
 }

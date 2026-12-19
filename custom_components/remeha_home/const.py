@@ -9,9 +9,21 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
     BinarySensorDeviceClass,
 )
-from homeassistant.const import UnitOfEnergy, UnitOfTemperature, UnitOfPressure
+from homeassistant.const import (
+    EntityCategory,
+    UnitOfEnergy,
+    UnitOfTemperature,
+    UnitOfPressure,
+)
 
 DOMAIN = "remeha_home"
+
+# Options
+CONF_BOOST_METHOD = "boost_method"
+CONF_BOOST_DURATION = "boost_duration"
+BOOST_METHOD_EMULATED = "emulated"
+BOOST_METHOD_NATIVE = "native"
+DEFAULT_BOOST_DURATION = 60  # minutes
 
 APPLIANCE_SENSOR_TYPES = [
     SensorEntityDescription(
@@ -86,6 +98,33 @@ APPLIANCE_SENSOR_TYPES = [
     ),
 ]
 
+# Additional appliance sensors. These are only created when the key is present in
+# the dashboard payload, as not every appliance type reports all of them.
+APPLIANCE_EXTRA_SENSOR_TYPES = [
+    SensorEntityDescription(
+        key="errorStatus",
+        name="Error Status",
+        icon="mdi:alert-circle-outline",
+    ),
+    SensorEntityDescription(
+        key="activeThermalMode",
+        name="Active Thermal Mode",
+        icon="mdi:heat-wave",
+    ),
+    SensorEntityDescription(
+        key="operatingMode",
+        name="Operating Mode",
+        icon="mdi:cog-outline",
+    ),
+    SensorEntityDescription(
+        key="applianceConnectionStatus",
+        name="Connection Status",
+        icon="mdi:cloud-check-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+]
+
 CLIMATE_ZONE_SENSOR_TYPES = [
     SensorEntityDescription(
         key="nextSetpoint",
@@ -117,8 +156,61 @@ HOT_WATER_ZONE_SENSOR_TYPES = [
     SensorEntityDescription(
         key="dhwStatus",
         name="Status",
+    ),
+]
+
+# Additional climate zone sensors, only created when the key is present.
+CLIMATE_ZONE_EXTRA_SENSOR_TYPES = [
+    SensorEntityDescription(
+        key="heatingCurve.maxFlowTemperature",
+        name="Maximum Flow Temperature",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+]
+
+# Additional hot water zone sensors, only created when the key is present.
+HOT_WATER_ZONE_EXTRA_SENSOR_TYPES = [
+    SensorEntityDescription(
+        key="dhwZoneMode",
+        name="Mode",
+        icon="mdi:water-boiler",
+    ),
+    SensorEntityDescription(
+        key="targetSetpoint",
+        name="Target Setpoint",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+    ),
+    SensorEntityDescription(
+        key="nextSwitchTime",
+        name="Next Switch Time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+    ),
+    SensorEntityDescription(
+        key="nextSwitchActivity",
+        name="Next Switch Activity",
+        icon="mdi:calendar-clock",
+    ),
+    SensorEntityDescription(
+        key="boostModeEndTime",
+        name="Boost End Time",
+        device_class=SensorDeviceClass.TIMESTAMP,
         entity_registry_enabled_default=False,
     ),
+]
+
+# Pre-heat binary sensor, only created when the zone reports pre-heat
+CLIMATE_ZONE_PRE_HEAT_BINARY_SENSOR_TYPES = [
+    (
+        BinarySensorEntityDescription(
+            key="preHeat.active",
+            name="Pre-heat Active",
+            device_class=BinarySensorDeviceClass.HEAT,
+        ),
+        bool,
+    )
 ]
 
 CLIMATE_ZONE_BINARY_SENSOR_TYPES = [
