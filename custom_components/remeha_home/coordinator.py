@@ -23,6 +23,10 @@ _LOGGER = logging.getLogger(__name__)
 # Older versions only support `via_device`, so detect which one to use.
 _HAS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__dataclass_fields__", {})
 
+# Number of failed dashboard requests in a row that keep the last data, before the
+# update fails and the entities become unavailable (one poll every 60 seconds).
+MAX_TOLERATED_FAILED_UPDATES = 3
+
 _EMPTY_CONSUMPTION_DATA = {
     "heatingEnergyConsumed": 0.0,
     "hotWaterEnergyConsumed": 0.0,
@@ -56,6 +60,7 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
         self.heating_curves = {}
         self.pre_heat_overrides = {}
         self.heating_curve_last_update = {}
+        self.failed_dashboard_updates = 0
 
     async def _async_update_data(self):
         """Fetch data from API endpoint.
@@ -64,8 +69,6 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
         so entities can quickly look up their data.
         """
         try:
-            # Note: asyncio.TimeoutError and aiohttp.ClientError are already
-            # handled by the data update coordinator.
             async with asyncio.timeout(30):
                 data = await self.api.async_get_dashboard()
                 _LOGGER.debug("Requested dashboard information: %s", data)
@@ -75,7 +78,11 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
             if err.status == 401:
                 raise ConfigEntryAuthFailed from err
 
-            raise UpdateFailed from err
+            return self._handle_failed_dashboard_update(err)
+        except (ClientError, TimeoutError) as err:
+            return self._handle_failed_dashboard_update(err)
+
+        self.failed_dashboard_updates = 0
 
         # Save the current time for appliance usage data updates
         now = datetime.now()
@@ -216,6 +223,32 @@ class RemehaHomeUpdateCoordinator(DataUpdateCoordinator):
                 )
 
         return data
+
+    def _handle_failed_dashboard_update(self, err: Exception):
+        """Keep the last data when a single dashboard request fails.
+
+        The Remeha API times out now and then. Failing the update would make every
+        entity unavailable until the next poll, so keep showing the last data for
+        a few polls and only fail once the API has been down for a while.
+        """
+        self.failed_dashboard_updates += 1
+        if (
+            self.data is None
+            or self.failed_dashboard_updates > MAX_TOLERATED_FAILED_UPDATES
+        ):
+            raise UpdateFailed(
+                f"Error requesting the Remeha Home dashboard: {err!r}"
+            ) from err
+
+        _LOGGER.warning(
+            "Failed to request the Remeha Home dashboard (%s of %s tolerated "
+            "failures in a row), "
+            "keeping the last data: %r",
+            self.failed_dashboard_updates,
+            MAX_TOLERATED_FAILED_UPDATES,
+            err,
+        )
+        return self.data
 
     def _apply_pre_heat_override(self, climate_zone: dict, now) -> None:
         """Keep a just-written pre-heat setting while the dashboard is stale.
