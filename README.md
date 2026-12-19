@@ -9,10 +9,19 @@ You can simply log in using the credentials that you would use in the respective
 
 ## About this fork
 This is an enhanced fork of [msvisser/remeha_home](https://github.com/msvisser/remeha_home).
-It adds hot water control, a hot water boost that also works on heat pumps, the heating curve and pre-heat settings, and fixes for recent Home Assistant versions.
 It uses the same integration domain (`remeha_home`), so it replaces the original integration; the two cannot be installed side by side.
 
 The new features were tested with a De Dietrich Alezio S heat pump (EHC-04 controller, Smart TC° RU2 thermostat).
+
+### What's new compared to the original integration
+- **Hot water control**: a [water heater](https://www.home-assistant.io/integrations/water_heater/) entity with schedule, comfort, eco and boost modes, plus number entities for the comfort and reduced setpoints.
+- **Hot water boost that works on heat pumps**: an emulated boost with a configurable duration, next to the native boost of the API. See [Hot water boost](#hot-water-boost).
+- **Heating curve**: set the slope and base setpoint of each climate zone from Home Assistant.
+- **Pre-heat**: switch pre-heat on or off and see when it is active.
+- **More sensors**: hot water mode, target setpoint, schedule and boost end time; appliance error status, thermal mode, operating mode and connection status. The hot water status sensor is now enabled by default.
+- **Fixes for current Home Assistant versions**: removed deprecated APIs (connection class, non-native temperature properties, `via_device`), timestamp sensors keep the right time zone, and a slow consumption API no longer delays updates.
+
+New features are marked with 🆕 in the list below.
 
 ## Current features
 - All climate zones are exposed as [climate](https://www.home-assistant.io/integrations/climate/) entities with:
@@ -28,10 +37,10 @@ The new features were tested with a De Dietrich Alezio S heat pump (EHC-04 contr
     - The time at which the next schedule setpoint gets activated
     - The current schedule setpoint
     - Switch to control fireplace mode
-    - Heating curve slope and base setpoint (number entities, if the appliance supports a heating curve)
-    - Maximum flow temperature of the heating curve (diagnostic sensor)
-    - Pre-heat switch and a pre-heat active sensor (if the appliance supports pre-heat)
-- Each hot water zone is exposed as a [water heater](https://www.home-assistant.io/integrations/water_heater/) entity with:
+    - 🆕 Heating curve slope and base setpoint (number entities, if the appliance supports a heating curve)
+    - 🆕 Maximum flow temperature of the heating curve (diagnostic sensor)
+    - 🆕 Pre-heat switch and a pre-heat active sensor (if the appliance supports pre-heat)
+- 🆕 Each hot water zone is exposed as a [water heater](https://www.home-assistant.io/integrations/water_heater/) entity with:
     - The following operation modes:
         - Schedule: follow the hot water clock program.
         - Comfort: continuously hold the comfort setpoint.
@@ -40,16 +49,16 @@ The new features were tested with a De Dietrich Alezio S heat pump (EHC-04 contr
     - The target temperature of the selected mode.
 - Each hot water zone also exposes the following entities:
     - The water temperature
-    - The hot water status (idle, producing heat, ...)
-    - The zone mode, the target setpoint, and the next switch time and activity of the schedule
-    - The boost end time (while a boost is active)
-    - Comfort and reduced setpoints (number entities)
-    - Switch to start and stop a hot water boost
+    - The hot water status (idle, producing heat, ...), 🆕 now enabled by default
+    - 🆕 The zone mode, the target setpoint, and the next switch time and activity of the schedule
+    - 🆕 The boost end time (while a boost is active)
+    - 🆕 Comfort and reduced setpoints (number entities)
+    - 🆕 Switch to start and stop a hot water boost
 - Each appliance exposes the following sensors:
     - The water pressure
     - The outdoor temperature (from the appliance and from the cloud)
     - Energy consumed and delivered for heating, hot water and cooling (if the appliance reports it)
-    - Error status, active thermal mode, operating mode and connection status
+    - 🆕 Error status, active thermal mode, operating mode and connection status
 
 Entities are only created when the appliance reports the matching data, so not every system shows all of them.
 
