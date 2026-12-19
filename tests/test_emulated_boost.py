@@ -338,14 +338,14 @@ def test_water_heater_shows_comfort_setpoint_during_emulated_boost():
         api, coordinator = make_api(), FakeCoordinator()
         controller, _ = await setup(hass, api, coordinator)
         entity = RemehaHomeWaterHeaterEntity(api, coordinator, ZONE_ID, controller)
-        assert entity.target_temperature == 33.0  # schedule, reduced period
+        assert entity.native_target_temperature == 33.0  # schedule, reduced period
         await controller.async_start()
         # Right after the start the API still reports schedule and target 33
         assert entity.current_operation == "boost"
-        assert entity.target_temperature == 47.0
+        assert entity.native_target_temperature == 47.0
         assert (entity.min_temp, entity.max_temp) == (40.0, 65.0)
         coordinator.poll(dhwZoneMode="ContinuousComfort")
-        assert entity.target_temperature == 47.0
+        assert entity.native_target_temperature == 47.0
 
     run(test)
 
