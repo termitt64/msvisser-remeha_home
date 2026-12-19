@@ -60,6 +60,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         "api": api,
         "coordinator": coordinator,
         "boost_controllers": boost_controllers,
+        "options": dict(entry.options),
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -68,7 +69,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the integration when its options change."""
+    """Reload the integration when its options change.
+
+    Update listeners also run when only entry.data changes, which happens on every
+    OAuth token refresh (about hourly). Reloading then would make every entity
+    unavailable for a moment, so only reload when the options really changed.
+    """
+    entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if entry_data is not None and entry_data["options"] == dict(entry.options):
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
