@@ -80,14 +80,33 @@ Heat pumps heat the water slowly, so allow enough time.
 
 ### Install with the Home Assistant Marketplace or HACS (recommended)
 1. If the original Remeha Home integration is installed from the Marketplace or HACS, uninstall it first: two repositories cannot install the same integration.
+To keep your existing entities, follow [Switch from the original integration](#switch-from-the-original-integration-and-keep-your-entities).
 1. Add `https://github.com/termitt64/msvisser-remeha_home` as a custom repository of type **Integration**.
 In the Marketplace (Home Assistant 2026.11 and later), go to **Settings > Marketplace** and select **Add from link**.
 1. Search for **Remeha Home [enhanced]** and click `Install`
 1. Restart Home Assistant
 1. See [Setup](#setup)
 
-Uninstalling the original integration while it is set up removes its devices and entities.
-After installing this fork, add the integration again; entities usually get the same entity IDs, but automations that use device triggers or actions need to be updated.
+### Switch from the original integration and keep your entities
+This fork uses the same domain and the same entity unique IDs as the original integration,
+so your existing devices, entities, history and settings (names, areas, disabled entities) carry over,
+and automations keep working. The new entities are added next to them.
+
+1. Make a backup of Home Assistant.
+1. **Do not** delete the Remeha Home integration under **Settings > Devices & services**.
+1. In HACS, uninstall the original **Remeha Home** repository.
+This only removes its files; the integration stays set up and keeps running until the restart.
+If a dialog offers to remove the Remeha Home integration or its entities, decline it.
+1. Add this fork as a custom repository and install **Remeha Home [enhanced]**, as described above.
+1. Restart Home Assistant.
+
+Do it in this order: both repositories install into the same `custom_components/remeha_home` folder,
+so uninstalling the original *after* installing the fork would delete the fork's files.
+If you restart between the two steps, the Remeha Home entities are unavailable until the fork is installed and Home Assistant is restarted again.
+
+If you install manually instead, simply replace the files in `custom_components/remeha_home` with the ones from this fork and restart.
+
+After the switch, you can choose the [hot water boost](#hot-water-boost) method under **Configure**; the integration does not need to be set up again.
 
 ### Install manually
 
