@@ -14,7 +14,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-import homeassistant.util.dt as dt_util
 
 from .const import (
     APPLIANCE_EXTRA_SENSOR_TYPES,
@@ -26,6 +25,7 @@ from .const import (
     HOT_WATER_ZONE_SENSOR_TYPES,
 )
 from .coordinator import RemehaHomeUpdateCoordinator
+from .util import parse_api_time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -126,16 +126,7 @@ class RemehaHomeSensor(CoordinatorEntity, SensorEntity):
         value = data
 
         if self.entity_description.device_class == SensorDeviceClass.TIMESTAMP:
-            if not value:
-                return None
-            timestamp = dt_util.parse_datetime(value)
-            # The API uses 0001-01-01 as a placeholder for "no time set"
-            if timestamp is None or timestamp.year <= 1:
-                return None
-            # Only assume the local time zone when the API omits one
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
-            return timestamp
+            return parse_api_time(value, self.entity_description.key.split(".")[-1])
 
         return value
 

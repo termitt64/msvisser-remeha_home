@@ -20,6 +20,7 @@ from .api import RemehaHomeAPI
 from .boost import DhwBoostController
 from .const import DOMAIN
 from .coordinator import RemehaHomeUpdateCoordinator
+from .util import parse_api_time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -212,13 +213,17 @@ class RemehaHomeWaterHeaterEntity(CoordinatorEntity, WaterHeaterEntity):
             "comfort_setpoint": data.get("comfortSetPoint"),
             "reduced_setpoint": data.get("reducedSetpoint"),
             "next_switch_activity": data.get("nextSwitchActivity"),
-            "next_switch_time": data.get("nextSwitchTime"),
+            "next_switch_time": self._next_switch_time(),
             "boost_supported": self.boost_controller is not None,
             "boost_method": self.boost_controller.method
             if self.boost_controller
             else None,
             "boost_end_time": self._boost_end_time(),
         }
+
+    def _next_switch_time(self) -> str | None:
+        next_switch = parse_api_time(self._data.get("nextSwitchTime"), "nextSwitchTime")
+        return next_switch.isoformat() if next_switch else None
 
     def _boost_end_time(self) -> str | None:
         if self.boost_controller is None or not self.boost_controller.is_active:

@@ -27,6 +27,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import RemehaHomeUpdateCoordinator
+from .util import parse_api_time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,8 +114,7 @@ class DhwBoostController:
             if (state := self._state) is None:
                 return None
             return dt_util.parse_datetime(state["end_time"])
-        value = self._zone.get("boostModeEndTime")
-        return dt_util.parse_datetime(value) if value else None
+        return parse_api_time(self._zone.get("boostModeEndTime"), "boostModeEndTime")
 
     async def _async_save(self) -> None:
         await self._store.async_save(self._stored)
